@@ -280,16 +280,16 @@ def _render_tab(att_type, tab_sfx, rep):
         _curr = st.session_state.get(f"rep_sess_{tab_sfx}") or session
         _curr_sha = st.session_state.get(f"rep_sha_{tab_sfx}")
 
-        # Re-fetch from GitHub every 5s to pick up new student entries
-        _fetch_key = f"_next_fetch_{tab_sfx}"
-        _now_f = futo_ts()
-        if _now_f >= st.session_state.get(_fetch_key, 0):
-            st.session_state[_fetch_key] = _now_f + 5
+        # Re-fetch from GitHub every 2 ticks (2s) — instant enough for live updates
+        # while staying well under GitHub's 5000 req/hour rate limit
+        _tick_key = f"_tick_{tab_sfx}"
+        st.session_state[_tick_key] = st.session_state.get(_tick_key, 0) + 1
+        if st.session_state[_tick_key] % 2 == 0:
             _fetched, _fetched_sha = load_session(
                 rep["school"], rep["department"], rep["level"], att_type=att_type
             )
             if _fetched:
-                _curr = _fetched
+                _curr     = _fetched
                 _curr_sha = _fetched_sha
                 st.session_state[f"rep_sess_{tab_sfx}"] = _curr
                 st.session_state[f"rep_sha_{tab_sfx}"]  = _curr_sha
@@ -413,13 +413,13 @@ def _render_tab(att_type, tab_sfx, rep):
             st.session_state[_end_key] = True
             st.rerun()
     else:
-        st.warning(f"Push **{len(session['entries'])} entries** to LAVA and end this session?")
+        st.warning(f"Push **{len(_live_sess['entries'])} entries** to LAVA and end this session?")
         _cc1, _cc2 = st.columns(2)
         with _cc1:
             if st.button("✅ Confirm Push", key=f"conf_{tab_sfx}",
                          type="primary", use_container_width=True):
                 with st.spinner("Pushing to LAVA..."):
-                    _ok_p, _msg_p = push_attendance_to_lava(session)
+                    _ok_p, _msg_p = push_attendance_to_lava(_live_sess)
                 if _ok_p:
                     delete_session(rep["school"], rep["department"],
                                    rep["level"], att_type=att_type)
@@ -440,8 +440,8 @@ def _render_tab(att_type, tab_sfx, rep):
     # ── CSV backup download ───────────────────────────────────────────────
     st.download_button(
         "⬇️ Download CSV Backup",
-        session_to_csv(session),
-        file_name=build_csv_filename(session),
+        session_to_csv(_live_sess),
+        file_name=build_csv_filename(_live_sess),
         mime="text/csv", use_container_width=True,
         key=f"csv_{tab_sfx}",
     )
