@@ -307,15 +307,11 @@ def _render_tab(att_type, tab_sfx, rep):
         _elapsed = att_elapsed_minutes(_curr)
         _left    = _att_lifetime - _elapsed
         if _left <= 0:
-            st.warning("⏰ Attendance window closed — new entries are marked Late.")
+            st.caption("⏰ Attendance window closed — new entries are marked Late.")
         else:
             _m = int(_left); _s = int((_left - _m) * 60)
-            st.markdown(
-                f"<div style='font-size:0.85rem;opacity:0.8;margin-bottom:0.3rem'>"
-                f"⏳ {_m}m {_s:02d}s remaining — "
-                f"{'Flag late entries' if _att_action == 'flag' else 'Auto-submit when done'}"
-                f"</div>", unsafe_allow_html=True)
-            st.progress(max(0.0, _left / _att_lifetime))
+            _action_txt = "Flag late" if _att_action == "flag" else "Auto-submit"
+            st.caption(f"⏳ Window: **{_m}m {_s:02d}s** remaining · {_action_txt} when done")
         st.caption(
             f"Code rotates every {int(_tok_lifetime)}s · "
             f"Started {_started_disp} · {_curr_entries} entries"
@@ -352,10 +348,11 @@ def _render_tab(att_type, tab_sfx, rep):
                     else:
                         st.error(a_msg)
 
-    # ── Entry table ───────────────────────────────────────────────────────
-    if session["entries"]:
+    # ── Entry table — always read from session state for freshness ──────────
+    _live_sess = st.session_state.get(f"rep_sess_{tab_sfx}") or session
+    if _live_sess["entries"]:
         import pandas as _pd3
-        _edf = _pd3.DataFrame(session["entries"])
+        _edf = _pd3.DataFrame(_live_sess["entries"])
         _col_map = {"sn":"S/N","surname":"Surname","other_names":"Other Names",
                     "matric":"Matric","time":"Time","late":"Late","concurrent":"Concurrent"}
         _edf = _edf.rename(columns=_col_map)
@@ -366,10 +363,10 @@ def _render_tab(att_type, tab_sfx, rep):
         st.caption("No entries yet.")
 
     # ── Edit / Delete entries ─────────────────────────────────────────────
-    if session["entries"]:
+    if _live_sess["entries"]:
         with st.expander("✏️ Edit / Delete an Entry"):
             _entry_opts = {f"{e['sn']}. {e['surname']} {e['other_names']} — {e['matric']}": e["sn"]
-                           for e in session["entries"]}
+                           for e in _live_sess["entries"]}
             _sel_e = st.selectbox("Select entry", list(_entry_opts.keys()),
                                   key=f"edit_sel_{tab_sfx}")
             _sel_sn = _entry_opts[_sel_e]
