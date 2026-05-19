@@ -283,8 +283,19 @@ def _render_tab(att_type, tab_sfx, rep):
         # Session data is refreshed via manual refresh button below
 
         # Rotate token if due — writes to GitHub and updates session state
+        # Fetch fresh from GitHub first so student entries added since last
+        # fetch are not overwritten by a stale in-memory copy.
         _curr, refreshed = refresh_token(_curr, _tok_lifetime)
         if refreshed:
+            _fresh, _fresh_sha = load_session(
+                rep["school"], rep["department"], rep["level"], att_type=att_type
+            )
+            if _fresh:
+                # Apply the new token onto the freshly fetched session
+                _fresh["token"]               = _curr["token"]
+                _fresh["token_generated_at"]  = _curr["token_generated_at"]
+                _curr     = _fresh
+                _curr_sha = _fresh_sha
             _new_sha = save_session(rep["school"], rep["department"], rep["level"],
                                     _curr, _curr_sha, att_type=att_type)
             st.session_state[f"rep_sess_{tab_sfx}"] = _curr
@@ -364,6 +375,7 @@ def _render_tab(att_type, tab_sfx, rep):
                 if _ref_s:
                     st.session_state[f"rep_sess_{tab_sfx}"] = _ref_s
                     st.session_state[f"rep_sha_{tab_sfx}"]  = _ref_sha
+            st.rerun()
 
     _live_sess = st.session_state.get(f"rep_sess_{tab_sfx}") or session
     if _live_sess["entries"]:
