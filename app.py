@@ -280,19 +280,7 @@ def _render_tab(att_type, tab_sfx, rep):
         _curr = st.session_state.get(f"rep_sess_{tab_sfx}") or session
         _curr_sha = st.session_state.get(f"rep_sha_{tab_sfx}")
 
-        # Re-fetch from GitHub every 2 ticks (2s) — instant enough for live updates
-        # while staying well under GitHub's 5000 req/hour rate limit
-        _tick_key = f"_tick_{tab_sfx}"
-        st.session_state[_tick_key] = st.session_state.get(_tick_key, 0) + 1
-        if st.session_state[_tick_key] % 2 == 0:
-            _fetched, _fetched_sha = load_session(
-                rep["school"], rep["department"], rep["level"], att_type=att_type
-            )
-            if _fetched:
-                _curr     = _fetched
-                _curr_sha = _fetched_sha
-                st.session_state[f"rep_sess_{tab_sfx}"] = _curr
-                st.session_state[f"rep_sha_{tab_sfx}"]  = _curr_sha
+        # Session data is refreshed via manual refresh button below
 
         # Rotate token if due — writes to GitHub and updates session state
         _curr, refreshed = refresh_token(_curr, _tok_lifetime)
@@ -362,7 +350,21 @@ def _render_tab(att_type, tab_sfx, rep):
                     else:
                         st.error(a_msg)
 
-    # ── Entry table — always read from session state for freshness ──────────
+    # ── Entry table with manual refresh ─────────────────────────────────────
+    _rc1, _rc2 = st.columns([5, 1])
+    with _rc1:
+        st.markdown("**Entries**")
+    with _rc2:
+        if st.button("🔄", key=f"refresh_entries_{tab_sfx}",
+                     help="Refresh entry list from server"):
+            with st.spinner(""):
+                _ref_s, _ref_sha = load_session(
+                    rep["school"], rep["department"], rep["level"], att_type=att_type
+                )
+                if _ref_s:
+                    st.session_state[f"rep_sess_{tab_sfx}"] = _ref_s
+                    st.session_state[f"rep_sha_{tab_sfx}"]  = _ref_sha
+
     _live_sess = st.session_state.get(f"rep_sess_{tab_sfx}") or session
     if _live_sess["entries"]:
         import pandas as _pd3
