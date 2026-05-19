@@ -280,6 +280,20 @@ def _render_tab(att_type, tab_sfx, rep):
         _curr = st.session_state.get(f"rep_sess_{tab_sfx}") or session
         _curr_sha = st.session_state.get(f"rep_sha_{tab_sfx}")
 
+        # Re-fetch from GitHub every 5s to pick up new student entries
+        _fetch_key = f"_next_fetch_{tab_sfx}"
+        _now_f = futo_ts()
+        if _now_f >= st.session_state.get(_fetch_key, 0):
+            st.session_state[_fetch_key] = _now_f + 5
+            _fetched, _fetched_sha = load_session(
+                rep["school"], rep["department"], rep["level"], att_type=att_type
+            )
+            if _fetched:
+                _curr = _fetched
+                _curr_sha = _fetched_sha
+                st.session_state[f"rep_sess_{tab_sfx}"] = _curr
+                st.session_state[f"rep_sha_{tab_sfx}"]  = _curr_sha
+
         # Rotate token if due — writes to GitHub and updates session state
         _curr, refreshed = refresh_token(_curr, _tok_lifetime)
         if refreshed:
