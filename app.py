@@ -273,6 +273,9 @@ def _render_tab(att_type, tab_sfx, rep):
     # ── Live section — fragment reruns every 1s, never touches rest of page ─────
     @st.fragment(run_every=1)
     def _live_display():
+        # Guard: stop fragment if rep has logged out
+        if st.session_state.get("rep_user") is None:
+            return
         # Re-read from session state so we always have latest
         _curr = st.session_state.get(f"rep_sess_{tab_sfx}") or session
         _curr_sha = st.session_state.get(f"rep_sha_{tab_sfx}")
@@ -597,11 +600,13 @@ try:
                 verify = st.form_submit_button("Verify →", type="primary")
 
             if verify:
+                _stu_att_type = st.session_state.get("stu_att_type", "LECTURE")
                 with st.spinner("Verifying..."):
                     fresh, _ = load_session(
                         st.session_state.stu_school,
                         st.session_state.stu_dept,
                         st.session_state.stu_level,
+                        att_type=_stu_att_type,
                     )
                 if not fresh:
                     st.error("The attendance has ended. Please contact your course rep.")
@@ -661,10 +666,12 @@ try:
                         st.error("This device has already signed attendance for this class.")
                     else:
                         with st.spinner("Submitting..."):
+                            _att_type_submit = st.session_state.get("stu_att_type", "LECTURE")
                             current, sha = load_session(
                                 st.session_state.stu_school,
                                 st.session_state.stu_dept,
                                 st.session_state.stu_level,
+                                att_type=_att_type_submit,
                             )
                         if not current:
                             st.error("Attendance ended before you submitted. Contact your course rep.")
@@ -686,7 +693,7 @@ try:
                             if not allowed:
                                 st.error(dmsg)
                             else:
-                                _att_type = st.session_state.get("stu_att_type","LECTURE")
+                                _att_type = _att_type_submit
                                 ok, msg, _is_late, _is_conc = add_entry_v2(
                                     current, surname, other_names, matric,
                                     st.session_state.stu_school,
