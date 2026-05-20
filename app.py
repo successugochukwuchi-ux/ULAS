@@ -731,7 +731,7 @@ try:
                                     st.session_state[f"_signed_{_ck_key}"] = True
                                     new_sha = save_session(
                                         st.session_state.stu_school, st.session_state.stu_dept,
-                                        st.session_state.stu_level, current, sha,
+                                        st.session_state.stu_level, current, None,
                                         att_type=_att_type,
                                     )
                                     st.session_state.stu_session    = current
