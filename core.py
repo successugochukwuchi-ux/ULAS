@@ -43,9 +43,10 @@ def _session_path(school: str, department: str, level: str,
     safe = lambda s: s.replace("/","_").replace(" ","_").replace("(","").replace(")","")
     return f"sessions/{safe(school)}__{safe(department)}__{level}_{att_type}.json"
 
-def _device_map_path(school: str, department: str, level: str, course_code: str) -> str:
+def _device_map_path(school: str, department: str, level: str,
+                     course_code: str, att_type: str = "LECTURE") -> str:
     safe = lambda s: s.replace("/","_").replace(" ","_").replace("(","").replace(")","")
-    return f"devices/{safe(school)}__{safe(department)}__{level}__{course_code.upper()}.json"
+    return f"devices/{safe(school)}__{safe(department)}__{level}__{course_code}_{att_type}.json"
 
 
 # ── Password ──────────────────────────────────────────────────────────────────
@@ -310,10 +311,11 @@ def delete_entry(session: dict, sn: int) -> tuple[bool, str]:
 
 # ── Device map (anti-cheat) ───────────────────────────────────────────────────
 def check_and_register_device(school, department, level,
-                               course_code, device_id, matric) -> tuple[bool, str]:
+                               course_code, device_id, matric,
+                               att_type: str = "LECTURE") -> tuple[bool, str]:
     if not device_id:
         return True, ""
-    path = _device_map_path(school, department, level, course_code)
+    path = _device_map_path(school, department, level, course_code, att_type)
     dm, sha = read_json(path)
     if dm is None:
         dm = {}
