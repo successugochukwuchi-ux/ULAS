@@ -1,0 +1,28 @@
+[package]
+name = "successcugo/ulas-web"
+version = "0.1.0"
+description = "Universal Lecture Attendance System (ULAS) clean React + Flask web version deployed on Wasmer Edge"
+readme = "README.md"
+
+[dependencies]
+"wasmer/python" = "^3.12.6"
+
+[fs]
+"/src" = "./"
+
+[[command]]
+name = "script"
+module = "wasmer/python:python"
+runner = "wasi"
+[command.annotations.wasi]
+main-args = [
+    "-m", "flask",
+    "--app", "/src/backend_app",
+    "run",
+    "--host", "0.0.0.0",
+    "--port", "80",
+    "--no-reload"
+]
+env = [
+    "PYTHONEXECUTABLE=/bin/python"
+]

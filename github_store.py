@@ -2,6 +2,7 @@
 github_store.py
 All interaction with GitHub repos (ULASDATA and LAVA) goes through this module.
 Uses the GitHub Contents API for reading and writing files.
+Supports environment variables fallback, Streamlit fallback, and local offline files compatibility.
 """
 from __future__ import annotations
 
@@ -10,20 +11,27 @@ import base64
 import urllib.request
 import urllib.error
 import urllib.parse
-import streamlit as st
+import os
 from typing import Any
+from config import get_secret, FORCE_OFFLINE
 
+# Check if we should use local file storage (Offline mode)
+LOCAL_DIR = os.environ.get("OFFLINE_DATA_DIR")
 
-# ── Secrets ───────────────────────────────────────────────────────────────────
+# ── Secrets & Config ──────────────────────────────────────────────────────────
 
 def _pat() -> str:
-    return st.secrets["GITHUB_PAT"]
+    return get_secret("GITHUB_PAT")
 
 def _data_repo() -> str:
-    return f"{st.secrets['DATA_OWNER']}/{st.secrets['DATA_REPO']}"
+    owner = get_secret("DATA_OWNER")
+    repo = get_secret("DATA_REPO")
+    return f"{owner}/{repo}" if owner and repo else "successcugo/ULASDATA"
 
 def _lava_repo() -> str:
-    return f"{st.secrets['LAVA_OWNER']}/{st.secrets['LAVA_REPO']}"
+    owner = get_secret("LAVA_OWNER")
+    repo = get_secret("LAVA_REPO")
+    return f"{owner}/{repo}" if owner and repo else "successcugo/LAVA"
 
 def _headers() -> dict:
     return {
@@ -34,10 +42,12 @@ def _headers() -> dict:
     }
 
 
-# ── Low-level GET / PUT ───────────────────────────────────────────────────────
+# ── Low-level GET / PUT / OFFLINE Files ───────────────────────────────────────
 
 def _gh_get(repo: str, path: str) -> dict | None:
-    """Fetch a file from GitHub. Returns dict with 'content' and 'sha', or None if not found."""
+    if FORCE_OFFLINE or LOCAL_DIR:
+        return _local_get(repo, path)
+
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
     req = urllib.request.Request(url, headers=_headers())
     try:
@@ -49,12 +59,30 @@ def _gh_get(repo: str, path: str) -> dict | None:
         raise
 
 
+def _local_get(repo: str, path: str) -> dict | None:
+    root = LOCAL_DIR or "offline_data"
+    sub_dir = "ULASDATA" if "ULASDATA" in repo else "LAVA"
+    full_path = os.path.join(root, sub_dir, path)
+    if not os.path.exists(full_path):
+        return None
+    try:
+        with open(full_path, "rb") as f:
+            content_bytes = f.read()
+        return {
+            "content": base64.b64encode(content_bytes).decode(),
+            "sha": "local_sha"
+        }
+    except Exception:
+        return None
+
+
 _branch_cache: dict[str, str] = {}
 
 def _get_default_branch(repo: str) -> str:
-    """Fetch the repo's default branch name, cached in-process."""
     if repo in _branch_cache:
         return _branch_cache[repo]
+    if FORCE_OFFLINE or LOCAL_DIR:
+        return "main"
     url = f"https://api.github.com/repos/{repo}"
     req = urllib.request.Request(url, headers=_headers())
     try:
@@ -68,11 +96,9 @@ def _get_default_branch(repo: str) -> str:
 
 def _gh_put(repo: str, path: str, content_bytes: bytes, message: str,
              sha: str | None = None, _retry: bool = True) -> bool:
-    """
-    Write (create or update) a file on GitHub. Returns True on success.
-    On 409 (SHA conflict) automatically fetches the current SHA and retries once.
-    Never surfaces raw GitHub error messages to the user.
-    """
+    if FORCE_OFFLINE or LOCAL_DIR:
+        return _local_put(repo, path, content_bytes)
+
     url    = f"https://api.github.com/repos/{repo}/contents/{path}"
     branch = _get_default_branch(repo)
     payload: dict[str, Any] = {
@@ -91,19 +117,16 @@ def _gh_put(repo: str, path: str, content_bytes: bytes, message: str,
     except urllib.error.HTTPError as e:
         body = e.read().decode()
         if e.code == 409 and _retry:
-            # SHA conflict — fetch current SHA and retry once
             current = _gh_get(repo, path)
             fresh_sha = current["sha"] if current else None
             return _gh_put(repo, path, content_bytes, message,
                            sha=fresh_sha, _retry=False)
         if e.code == 422 and not sha:
-            # File already exists but we tried to create — fetch SHA and retry
             current = _gh_get(repo, path)
             fresh_sha = current["sha"] if current else None
             if fresh_sha:
                 return _gh_put(repo, path, content_bytes, message,
                                sha=fresh_sha, _retry=False)
-        # Log silently — never expose raw GitHub errors to users
         import sys
         print(f"[ULAS] GitHub write error {e.code} on {path}: {body[:200]}", file=sys.stderr)
         return False
@@ -113,7 +136,25 @@ def _gh_put(repo: str, path: str, content_bytes: bytes, message: str,
         return False
 
 
+def _local_put(repo: str, path: str, content_bytes: bytes) -> bool:
+    root = LOCAL_DIR or "offline_data"
+    sub_dir = "ULASDATA" if "ULASDATA" in repo else "LAVA"
+    full_path = os.path.join(root, sub_dir, path)
+    try:
+        os.makedirs(os.path.dirname(full_path), exist_ok=True)
+        with open(full_path, "wb") as f:
+            f.write(content_bytes)
+        return True
+    except Exception as e:
+        import sys
+        print(f"[ULAS] Local write error on {full_path}: {e}", file=sys.stderr)
+        return False
+
+
 def _gh_delete(repo: str, path: str, sha: str, message: str) -> bool:
+    if FORCE_OFFLINE or LOCAL_DIR:
+        return _local_delete(repo, path)
+
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
     payload = {"message": message, "sha": sha}
     data = json.dumps(payload).encode()
@@ -125,13 +166,22 @@ def _gh_delete(repo: str, path: str, sha: str, message: str) -> bool:
         return False
 
 
+def _local_delete(repo: str, path: str) -> bool:
+    root = LOCAL_DIR or "offline_data"
+    sub_dir = "ULASDATA" if "ULASDATA" in repo else "LAVA"
+    full_path = os.path.join(root, sub_dir, path)
+    if os.path.exists(full_path):
+        try:
+            os.remove(full_path)
+            return True
+        except Exception:
+            return False
+    return True
+
+
 # ── JSON helpers (ULASDATA repo) ──────────────────────────────────────────────
 
 def read_json(path: str) -> tuple[dict | list | None, str | None]:
-    """
-    Read a JSON file from ULASDATA.
-    Returns (parsed_data, sha) or (None, None) if not found.
-    """
     result = _gh_get(_data_repo(), path)
     if result is None:
         return None, None
@@ -140,13 +190,6 @@ def read_json(path: str) -> tuple[dict | list | None, str | None]:
 
 
 def write_json(path: str, data: dict | list, message: str, sha: str | None = None) -> str | None:
-    """
-    Write a JSON file to ULASDATA.
-    Returns a truthy value on success, None on failure.
-    Fetches current SHA automatically if not provided and file exists.
-    NOTE: does not re-fetch the new SHA after writing — callers should not
-    rely on the returned value being the real new SHA.
-    """
     if sha is None:
         existing = _gh_get(_data_repo(), path)
         if existing:
@@ -156,13 +199,10 @@ def write_json(path: str, data: dict | list, message: str, sha: str | None = Non
     ok = _gh_put(_data_repo(), path, content, message, sha)
     if not ok:
         return None
-    # Return a sentinel truthy value — avoids an extra GET that can fail
-    # even when the write succeeded, causing false "write failed" errors.
     return "ok"
 
 
 def delete_file(path: str, message: str) -> bool:
-    """Delete a file from ULASDATA."""
     result = _gh_get(_data_repo(), path)
     if not result:
         return True  # already gone
@@ -172,11 +212,15 @@ def delete_file(path: str, message: str) -> bool:
 # ── CSV push to LAVA repo ─────────────────────────────────────────────────────
 
 def push_csv_to_lava(lava_path: str, csv_content: str, message: str) -> tuple[bool, str]:
-    """Push a CSV file to the LAVA repo on its default branch."""
     repo   = _lava_repo()
     branch = _get_default_branch(repo)
 
-    # Need existing SHA if file already exists
+    if FORCE_OFFLINE or LOCAL_DIR:
+        ok = _local_put(repo, lava_path, csv_content.encode())
+        if ok:
+            return True, f"Local Mock pushed to LAVA path: {lava_path}"
+        return False, "Failed local save"
+
     existing = _gh_get(repo, lava_path)
     sha      = existing["sha"] if existing else None
 
@@ -199,7 +243,6 @@ def push_csv_to_lava(lava_path: str, csv_content: str, message: str) -> tuple[bo
     except urllib.error.HTTPError as e:
         body = e.read().decode()
         if e.code == 409:
-            # SHA conflict — re-fetch and retry once
             existing2 = _gh_get(repo, lava_path)
             if existing2:
                 payload["sha"] = existing2["sha"]
@@ -222,53 +265,68 @@ def push_csv_to_lava(lava_path: str, csv_content: str, message: str) -> tuple[bo
         return False, "Could not push attendance to LAVA. Please download the CSV backup."
 
 
-# ── Cached reads (st.session_state) ──────────────────────────────────────────
+# ── Cached reads (Flask session cache / fallback) ──────────────────────────
+
+_local_session_state: dict[str, Any] = {}
 
 def cached_read_json(cache_key: str, path: str, default=None):
     """
-    Read from st.session_state cache first; fall back to GitHub.
-    Stores both the data and SHA in session state.
+    Read from a local session dictionary or GitHub.
+    Allows operation inside standard Flask requests.
     """
+    # Try importing streamlit session state if inside streamlit
+    try:
+        import streamlit as st
+        state_dict = st.session_state
+    except Exception:
+        state_dict = _local_session_state
+
     sha_key = cache_key + "__sha"
-    if cache_key not in st.session_state:
+    if cache_key not in state_dict:
         data, sha = read_json(path)
         if data is None:
             data = default if default is not None else {}
-        st.session_state[cache_key] = data
-        st.session_state[sha_key] = sha
-    return st.session_state[cache_key], st.session_state.get(sha_key)
+        state_dict[cache_key] = data
+        state_dict[sha_key] = sha
+    return state_dict[cache_key], state_dict.get(sha_key)
 
 
 def invalidate_cache(cache_key: str):
-    """Force a re-fetch from GitHub on next cached_read_json call."""
+    try:
+        import streamlit as st
+        state_dict = st.session_state
+    except Exception:
+        state_dict = _local_session_state
+
     sha_key = cache_key + "__sha"
-    st.session_state.pop(cache_key, None)
-    st.session_state.pop(sha_key, None)
+    state_dict.pop(cache_key, None)
+    state_dict.pop(sha_key, None)
 
 
 def write_and_update_cache(cache_key: str, path: str, data: dict | list, message: str) -> bool:
-    """Write to GitHub and update local cache with new SHA."""
+    try:
+        import streamlit as st
+        state_dict = st.session_state
+    except Exception:
+        state_dict = _local_session_state
+
     sha_key = cache_key + "__sha"
-    current_sha = st.session_state.get(sha_key)
+    current_sha = state_dict.get(sha_key)
     ok = write_json(path, data, message, sha=current_sha)
     if ok:
-        st.session_state[cache_key] = data
-        # Re-fetch the real SHA so subsequent writes have the correct value
+        state_dict[cache_key] = data
         result = _gh_get(_data_repo(), path)
-        st.session_state[sha_key] = result["sha"] if result else None
+        state_dict[sha_key] = result["sha"] if result else None
         return True
     return False
 
 
-# ── GitHub Releases file storage (for chat attachments) ──────────────────────
+# ── GitHub Releases file storage (for chat attachments / local fallback) ─────
 
 def _ensure_chat_release() -> int | None:
-    """
-    Ensure a GitHub Release tagged 'ulas-chat-files' exists in ULASDATA.
-    Returns the release ID, or None on failure.
-    """
+    if FORCE_OFFLINE or LOCAL_DIR:
+        return 999999
     repo = _data_repo()
-    # Check if release already exists
     url = f"https://api.github.com/repos/{repo}/releases/tags/ulas-chat-files"
     req = urllib.request.Request(url, headers=_headers())
     try:
@@ -277,7 +335,6 @@ def _ensure_chat_release() -> int | None:
     except urllib.error.HTTPError as e:
         if e.code != 404:
             return None
-    # Create release
     url2    = f"https://api.github.com/repos/{repo}/releases"
     payload = json.dumps({
         "tag_name":   "ulas-chat-files",
@@ -295,17 +352,22 @@ def _ensure_chat_release() -> int | None:
 
 
 def upload_chat_file(filename: str, file_bytes: bytes, mime: str) -> str | None:
-    """
-    Upload a file as a GitHub Release asset.
-    Returns the browser_download_url on success, None on failure.
-    filename should be unique (prefix with timestamp or uuid).
-    """
+    if FORCE_OFFLINE or LOCAL_DIR:
+        root = LOCAL_DIR or "offline_data"
+        full_path = os.path.join(root, "chat_attachments", filename)
+        try:
+            os.makedirs(os.path.dirname(full_path), exist_ok=True)
+            with open(full_path, "wb") as f:
+                f.write(file_bytes)
+            return f"/api/chat/attachments/{filename}"
+        except Exception:
+            return None
+
     release_id = _ensure_chat_release()
     if release_id is None:
         return None
 
     repo = _data_repo()
-    # Delete existing asset with same name if any (idempotent)
     list_url = f"https://api.github.com/repos/{repo}/releases/{release_id}/assets"
     list_req  = urllib.request.Request(list_url, headers=_headers())
     try:
@@ -338,4 +400,3 @@ def upload_chat_file(filename: str, file_bytes: bytes, mime: str) -> str | None:
             return result.get("browser_download_url")
     except Exception:
         return None
-

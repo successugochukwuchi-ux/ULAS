@@ -1,0 +1,16 @@
+ * Serving Flask app 'backend_app'
+ * Debug mode: on
+[31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5000
+ * Running on http://192.168.0.2:5000
+[33mPress CTRL+C to quit[0m
+ * Restarting with stat
+ * Debugger is active!
+ * Debugger PIN: 631-326-424
+127.0.0.1 - - [26/Jul/2026 19:30:46] "GET /api/structure/schools HTTP/1.1" 200 -
+127.0.0.1 - - [26/Jul/2026 19:31:45] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [26/Jul/2026 19:31:45] "GET /assets/index-CzL6iMKW.css HTTP/1.1" 200 -
+127.0.0.1 - - [26/Jul/2026 19:31:45] "GET /assets/index-BDecwG7x.js HTTP/1.1" 200 -
+127.0.0.1 - - [26/Jul/2026 19:31:45] "GET /api/semester/active HTTP/1.1" 200 -
+127.0.0.1 - - [26/Jul/2026 19:31:46] "GET /api/structure/schools HTTP/1.1" 200 -

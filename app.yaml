@@ -1,0 +1,22 @@
+---
+kind: wasmer.io/App.v0
+name: ulas-attendance-web
+package: successcugo/ulas-web@0.1.0
+cli_args:
+  - -m
+  - flask
+  - --app
+  - /src/backend_app
+  - run
+  - --host
+  - 0.0.0.0
+  - --port
+  - 80
+  - --no-reload
+env:
+  PYTHONEXECUTABLE: /bin/python
+  COOKIE_SECRET: ulas-react-prod-secrets-secure
+  DATA_OWNER: successcugo
+  DATA_REPO: ULASDATA
+  LAVA_OWNER: successcugo
+  LAVA_REPO: LAVA

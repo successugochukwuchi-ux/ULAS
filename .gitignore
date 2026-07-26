@@ -1,0 +1,10 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.env
+.streamlit/
+secrets.toml
+offline_data/
+**/node_modules/
+**/dist/
