@@ -4,6 +4,10 @@ Production-ready Python Flask backend for Universal Lecture Attendance System (U
 Directly imports core.py and other business modules.
 """
 import os
+import sys
+# Guarantee that the current directory is in sys.path to prevent ModuleNotFoundErrors on Windows/Python3.14
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
 import io
 import uuid
 from datetime import datetime
