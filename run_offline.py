@@ -17,6 +17,19 @@ LOCAL_DATA_DIR = os.path.join(os.getcwd(), "offline_data")
 os.makedirs(os.path.join(LOCAL_DATA_DIR, "ULASDATA"), exist_ok=True)
 os.makedirs(os.path.join(LOCAL_DATA_DIR, "LAVA"), exist_ok=True)
 
+# Helper to auto-install missing packages for a seamless user experience
+def ensure_dependencies():
+    required_packages = ["flask", "flask-cors"]
+    for pkg in required_packages:
+        try:
+            __import__(pkg.replace("-", "_"))
+        except ImportError:
+            print(f"Installing missing package '{pkg}' for offline mode...")
+            try:
+                subprocess.run([sys.executable, "-m", "pip", "install", pkg], check=True)
+            except Exception as e:
+                print(f"Warning: could not install '{pkg}' automatically. Please run: pip install {pkg}")
+
 # Seed basic data so the local application works with offline users out-of-the-box
 def seed_offline_data():
     ulasdata_dir = os.path.join(LOCAL_DATA_DIR, "ULASDATA")
@@ -74,7 +87,10 @@ def seed_offline_data():
 print("---------------------------------------------------------------")
 print("🎓 Starting ULAS — Universal Lecture Attendance System (Offline Demo)")
 print("---------------------------------------------------------------")
-print("Seeding offline database folders...")
+print("Ensuring local Python dependencies are installed...")
+ensure_dependencies()
+
+print("\nSeeding offline database folders...")
 seed_offline_data()
 
 # Inject the environment variables
